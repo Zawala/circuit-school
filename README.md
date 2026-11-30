@@ -4,6 +4,20 @@ Circuit School is a personal learning assistant for systems architecture and AI 
 
 Open [dist/index.html](dist/index.html) in your browser to play. The HTML, JavaScript, and styles are bundled in the `dist` folder. Keep those files together.
 
+## Screenshots
+
+### Mission control
+
+![Mission control with the Systems Design and AI Engineering tracks above the mission library](docs/screenshots/mission-control.png)
+
+### Decision feedback
+
+![A correct answer with its explanation and an everyday example](docs/screenshots/decision-feedback.png)
+
+### Mission complete
+
+![Mission score with Next mission, Replay mission and My progress buttons](docs/screenshots/mission-complete.png)
+
 ## Run on localhost
 
 For a consistent address for saved progress, open a terminal in the folder containing this README and run:
