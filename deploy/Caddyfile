@@ -1,0 +1,27 @@
+{
+	admin off
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+	}
+	@backend path /api/* /auth/* /healthz
+	handle @backend {
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+}
+
+http://:2018 {
+	bind 127.0.0.1
+	respond /healthz "ok"
+}

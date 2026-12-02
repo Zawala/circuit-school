@@ -2,6 +2,55 @@
 
 Circuit School is a personal learning assistant for systems architecture and AI engineering. Practice both subjects through interactive missions and case studies.
 
+## Deploy on one VM with Docker Compose
+
+Install Docker Engine and the Compose plugin on a Linux VM with persistent disk. The image builds include Go, Node, and the Vue compiler. Point your domain's DNS at the VM and allow inbound TCP ports 80 and 443. Caddy obtains and renews the HTTPS certificate. The Go API, MongoDB, and Redis use Compose networking.
+
+1. In Google Cloud, create a **Web application** OAuth client. For a site at `https://school.example.com`, register the exact redirect URI `https://school.example.com/auth/callback`. Configure the consent audience and test users or publishing status as appropriate.
+2. From the repo root, run `install -m 600 .env.example .env`. Set `PUBLIC_ORIGIN` to your HTTPS origin without a trailing slash, and enter the Google client ID and secret. Generate separate values for the three database and cache passwords with `openssl rand -hex 32`. Set `GOOGLE_WORKSPACE_DOMAINS` if access should be limited to particular Google Workspace domains. Set `ADMIN_EMAIL` to the Google account that should administer the school: it becomes an admin the first time it signs in (existing accounts are never promoted) and gets an **Admin** tab with learner counts, mission completion and recent activity.
+3. Validate, build, and start the stack.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+curl -fsS https://school.example.com/healthz
+```
+
+Open the configured origin, sign in, answer a mission question, then sign in from a second browser and resume it. The catalog is public. Playing and saving progress use Google sign-in. Learners who used the standalone edition are offered a one-time **Import progress** prompt after their first sign-in, as long as the browser still holds the old save and the account has no progress yet. Saves held under a different address (for example `localhost` or a downloaded copy) can only be imported from that address.
+
+| Service | Responsibility |
+|---|---|
+| `web` | Caddy terminates TLS, serves the compiled Vue app, and forwards `/api/*`, `/auth/*`, and `/healthz` to Go. |
+| `api` | Go verifies Google sign-in, manages server-side sessions, grades missions, and records progress. Each run keeps a snapshot of its questions and shuffled choices. |
+| `mongo` | A named volume stores user profiles, sessions, catalog versions, and mission runs. The API uses an account scoped to the application database. |
+| `redis` | A bounded, disposable cache holds the shared mission catalog. Reads fall back to MongoDB when the cache is down. |
+
+**Operation.** Use `docker compose logs --tail=100 web api` for diagnostics and `docker compose up -d --build --wait` after updating the checkout. Services restart after a VM reboot when Docker is enabled at boot. Keep the same Compose project name and volumes across releases. Mongo initializes credentials on first startup. For rotation, change each Mongo user's password in the database and then update the matching environment value.
+
+**Recovery.** This VM is a single failure domain. Keep an encrypted off-VM copy of the Mongo dump and the deployment secrets, and test restoring to a fresh VM. For a consistent standalone dump, briefly pause API writes by stopping the API during backup. The following commands archive the application database and restart the API even if the dump fails.
+
+```sh
+(
+  set -eu
+  umask 077
+  backup="circuit-school-$(date -u +%Y%m%dT%H%M%SZ).archive.gz"
+  trap 'docker compose start api' EXIT
+  docker compose stop api
+  docker compose exec -T mongo sh -ec 'exec mongodump --username circuit_app --password "$MONGO_APP_PASSWORD" --authenticationDatabase circuit_school --db circuit_school --archive --gzip' > "$backup"
+)
+```
+
+To restore, initialize a fresh stack and stop the API. Run the following against the **fresh destination database**, substituting your archive path. After startup, check a learner's saved progress.
+
+```sh
+docker compose stop api
+docker compose exec -T mongo sh -ec 'exec mongorestore --username root --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --nsInclude "circuit_school.*" --archive --gzip --drop' < backup.archive.gz
+docker compose up -d --wait
+```
+
+## Standalone browser edition
+
 Open [dist/index.html](dist/index.html) in your browser to play. The HTML, JavaScript, and styles are bundled in the `dist` folder. Keep those files together.
 
 ## Screenshots

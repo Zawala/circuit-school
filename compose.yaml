@@ -1,0 +1,107 @@
+name: circuit-school
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  web:
+    <<: *runtime
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: web
+    ports:
+      - "${HTTP_BIND:-80}:80"
+      - "${HTTPS_BIND:-443}:443"
+      - "${HTTPS_BIND:-443}:443/udp"
+    environment:
+      SITE_ADDRESS: ${CADDY_SITE_ADDRESS:-${PUBLIC_ORIGIN:?Set the public origin in .env}}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2018/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  api:
+    <<: *runtime
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: api
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the public origin in .env}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Configure Google SSO in .env}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Configure Google SSO in .env}
+      GOOGLE_WORKSPACE_DOMAINS: ${GOOGLE_WORKSPACE_DOMAINS:-}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set the application database password}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set the cache password}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [edge, data]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/app/api", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
+  mongo:
+    <<: *runtime
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set the MongoDB root password}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set the application database password}
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+      - ./deploy/mongo-init.js:/docker-entrypoint-initdb.d/10-app.js:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "quit(db.getSiblingDB('circuit_school').auth('circuit_app',process.env.MONGO_APP_PASSWORD).ok === 1 ? 0 : 1)"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 45s
+
+  redis:
+    <<: *runtime
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set the cache password}
+    command: ["/bin/sh", "-ec", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --maxmemory 64mb --maxmemory-policy allkeys-lru --save "" --appendonly no']
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+networks:
+  edge: {}
+  data:
+    internal: true
+
+volumes:
+  mongo_data: {}
+  mongo_config: {}
+  caddy_data: {}
+  caddy_config: {}

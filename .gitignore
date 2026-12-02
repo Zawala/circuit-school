@@ -1,2 +1,5 @@
 
 /.openai
+/.env
+/deploy/web/node_modules/
+/deploy/web/dist/
