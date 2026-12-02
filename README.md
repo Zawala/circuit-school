@@ -63,6 +63,7 @@ MongoDB and Redis sit on an internal Docker network and publish no ports. Only `
 compose.yaml            The whole stack
 .env.example            Every setting, documented
 deploy/
+  ansible/              Playbook that deploys everything to a VM
   Dockerfile            Builds the Vue app, runs all tests, and builds the Go binary
   Caddyfile             TLS, security headers, routing
   mongo-init.js         Creates the application database user on first start
@@ -103,6 +104,8 @@ Open <http://localhost:8081>. Sign in with the Google account you set as `ADMIN_
 ## Deploy on one VM
 
 You need a Linux VM with Docker Engine and the Compose plugin, a persistent disk, and a domain name. The image build compiles Go and the Vue app and runs the tests, so allow free disk space and a few minutes for the first build.
+
+> **Prefer automation?** [`deploy/ansible`](deploy/ansible/README.md) does all of the steps below from your own machine: installs Docker, configures the firewall, uploads the code, writes `.env`, starts the stack and schedules daily backups. You still need the Google client and the DNS record from steps 1 and 2.
 
 ### 1. Create the Google OAuth client
 

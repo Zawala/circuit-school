@@ -1,0 +1,22 @@
+---
+- name: Check the settings and the target
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [always]
+
+- name: Install Docker
+  ansible.builtin.import_tasks: docker.yml
+  when: circuit_install_docker | bool
+  tags: [docker]
+
+- name: Configure the firewall
+  ansible.builtin.import_tasks: firewall.yml
+  when: circuit_manage_firewall | bool
+  tags: [firewall]
+
+- name: Deploy the application
+  ansible.builtin.import_tasks: app.yml
+  tags: [app]
+
+- name: Schedule database backups
+  ansible.builtin.import_tasks: backup.yml
+  tags: [backup]

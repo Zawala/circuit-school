@@ -1,0 +1,60 @@
+---
+- name: Remove the backup schedule
+  when: not (circuit_backup_enabled | bool)
+  block:
+    - name: Stop and disable the backup timer
+      ansible.builtin.systemd_service:
+        name: circuit-school-backup.timer
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    - name: Delete the backup units and script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/circuit-school-backup.timer
+        - /etc/systemd/system/circuit-school-backup.service
+        - /usr/local/sbin/circuit-school-backup
+      notify: Reload systemd
+
+- name: Install the backup schedule
+  when: circuit_backup_enabled | bool
+  block:
+    - name: Create the backup directory (readable by root only)
+      ansible.builtin.file:
+        path: "{{ circuit_backup_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the backup script
+      ansible.builtin.template:
+        src: backup.sh.j2
+        dest: /usr/local/sbin/circuit-school-backup
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Install the systemd service and timer
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - circuit-school-backup.service
+        - circuit-school-backup.timer
+      notify: Reload systemd
+
+    - name: Pick up the new units
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable the backup timer
+      ansible.builtin.systemd_service:
+        name: circuit-school-backup.timer
+        state: started
+        enabled: true

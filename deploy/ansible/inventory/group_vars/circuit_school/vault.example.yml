@@ -1,0 +1,12 @@
+---
+# Copy to vault.yml, fill in, then encrypt:  ansible-vault encrypt inventory/group_vars/circuit_school/vault.yml
+# Run the playbook with --ask-vault-pass (or --vault-password-file).
+
+circuit_google_client_id: "1234567890-abc.apps.googleusercontent.com"
+circuit_google_client_secret: "GOCSPX-replace-me"
+
+# Optional. If left out, strong passwords are generated once and kept in deploy/ansible/.secrets/<host>/
+# (back that folder up: it is the only copy of the database passwords). Use only letters and digits.
+# circuit_mongo_root_password: ""
+# circuit_mongo_app_password: ""
+# circuit_redis_password: ""

@@ -1,0 +1,53 @@
+---
+- name: Require a Debian-family target
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: "This playbook supports Debian and Ubuntu. This host is {{ ansible_facts['distribution'] }}."
+    quiet: true
+
+- name: Require the settings that have no safe default
+  ansible.builtin.assert:
+    that:
+      - circuit_domain | length > 0 or circuit_public_origin | length > 0
+      - circuit_google_client_id | length > 0
+      - circuit_google_client_secret | length > 0
+      - "'example.com' not in circuit_domain"
+      - "'replace-me' not in circuit_google_client_secret"
+    fail_msg: >-
+      Set circuit_domain (your real domain), circuit_google_client_id and circuit_google_client_secret
+      in inventory/group_vars/circuit_school/ (see the *.example.yml files there).
+    quiet: true
+
+- name: Require values that are safe inside the .env file
+  ansible.builtin.assert:
+    that:
+      - item.value is match('^[A-Za-z0-9._@:/-]*$')
+    fail_msg: "{{ item.key }} may only contain letters, digits and . _ @ : / -"
+    quiet: true
+  no_log: true
+  loop: "{{ circuit_env_checks | dict2items }}"
+  vars:
+    circuit_env_checks:
+      circuit_public_origin: "{{ circuit_public_origin }}"
+      circuit_admin_email: "{{ circuit_admin_email }}"
+      circuit_workspace_domains: "{{ circuit_workspace_domains | replace(',', '') | replace(' ', '') }}"
+      circuit_google_client_id: "{{ circuit_google_client_id }}"
+      circuit_mongo_root_password: "{{ circuit_mongo_root_password }}"
+      circuit_mongo_app_password: "{{ circuit_mongo_app_password }}"
+      circuit_redis_password: "{{ circuit_redis_password }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Require a client secret that is safe inside the .env file
+  ansible.builtin.assert:
+    that:
+      - "\"'\" not in circuit_google_client_secret"
+      - "'\n' not in circuit_google_client_secret"
+    fail_msg: circuit_google_client_secret must not contain a single quote or a line break.
+    quiet: true
+  no_log: true
+
+- name: Warn when no administrator is configured
+  ansible.builtin.debug:
+    msg: "circuit_admin_email is empty, so nobody will get the Admin tab. Set it and redeploy, then sign in with that account."
+  when: circuit_admin_email | length == 0

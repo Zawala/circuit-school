@@ -1,0 +1,9 @@
+# Managed by Ansible.
+[Unit]
+Description=Back up the Circuit School database
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/circuit-school-backup

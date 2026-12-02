@@ -1,0 +1,56 @@
+---
+# ---- required (set in inventory/group_vars/circuit_school/) ------------------
+circuit_domain: ""
+circuit_google_client_id: ""
+circuit_google_client_secret: ""
+
+# ---- application settings ----------------------------------------------------
+circuit_admin_email: ""
+circuit_workspace_domains: ""
+# The origin users visit. Must be https, except http://localhost for trials.
+circuit_public_origin: "https://{{ circuit_domain }}"
+# What Caddy serves. Empty means "same as the public origin" (automatic HTTPS).
+circuit_site_address: ""
+circuit_http_bind: 80
+circuit_https_bind: 443
+
+# ---- secrets: generated once on the controller and reused on every run -------
+circuit_secrets_dir: "{{ playbook_dir }}/.secrets/{{ inventory_hostname }}"
+circuit_password_chars: [ascii_letters, digits]
+circuit_mongo_root_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/mongo_root_password', length=48, chars=circuit_password_chars) }}"
+circuit_mongo_app_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/mongo_app_password', length=48, chars=circuit_password_chars) }}"
+circuit_redis_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/redis_password', length=48, chars=circuit_password_chars) }}"
+
+# ---- where things go ---------------------------------------------------------
+circuit_install_dir: /opt/circuit-school
+# The repository checkout to upload. Defaults to the checkout this playbook lives in.
+circuit_source_dir: "{{ (playbook_dir ~ '/../..') | realpath }}"
+circuit_sync_excludes:
+  - .git/
+  - .github/
+  - .env
+  - .secrets/
+  - node_modules/
+  - deploy/web/dist/
+  - deploy/ansible/
+  - docs/
+  - .playwright-mcp/
+  - .openai/
+
+# ---- what to manage ----------------------------------------------------------
+circuit_install_docker: true
+# Docker's apt repository codename. Override if your release is newer than Docker supports, e.g. "noble".
+circuit_docker_apt_release: "{{ ansible_facts['distribution_release'] }}"
+circuit_manage_firewall: true
+circuit_ssh_port: "{{ ansible_port | default(22) }}"
+circuit_wait_timeout: 600
+
+# After deploying, check https://<domain>/healthz from the VM. Needs DNS pointing at the VM.
+circuit_verify_public: true
+circuit_healthcheck_url: "{{ circuit_public_origin }}/healthz"
+
+# ---- daily database backup (the API is stopped for a few seconds while it runs) --
+circuit_backup_enabled: true
+circuit_backup_dir: /var/backups/circuit-school
+circuit_backup_keep_days: 14
+circuit_backup_time: "03:30"

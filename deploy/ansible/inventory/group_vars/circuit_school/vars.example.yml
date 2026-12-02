@@ -1,0 +1,15 @@
+---
+# Copy to vars.yml and edit. Non-secret settings.
+
+# The domain users will visit. Its DNS record must already point at the VM.
+circuit_domain: school.example.com
+
+# The Google account that becomes admin the first time it signs in.
+circuit_admin_email: you@example.com
+
+# Optional: only let these Google Workspace domains sign in.
+circuit_workspace_domains: ""
+
+# Optional: keep the daily database backup (default true) and how many days to keep.
+# circuit_backup_enabled: true
+# circuit_backup_keep_days: 14

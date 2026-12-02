@@ -1,0 +1,17 @@
+#!/bin/sh
+# Managed by Ansible. Dumps the Circuit School database to {{ circuit_backup_dir }}.
+# The API is stopped for the few seconds the dump takes so the copy is consistent, and it is
+# restarted even if the dump fails. Backups older than {{ circuit_backup_keep_days }} days are removed.
+# Copy these files off this VM too: a backup on the same disk does not survive losing the VM.
+set -eu
+umask 077
+cd {{ circuit_install_dir }}
+backup="{{ circuit_backup_dir }}/circuit-school-$(date -u +%Y%m%dT%H%M%SZ).archive.gz"
+partial="$backup.partial"
+trap 'rm -f "$partial"; docker compose start api' EXIT
+docker compose stop api
+docker compose exec -T mongo sh -ec 'exec mongodump --username circuit_app --password "$MONGO_APP_PASSWORD" --authenticationDatabase circuit_school --db circuit_school --archive --gzip' > "$partial"
+[ -s "$partial" ]
+mv "$partial" "$backup"
+find {{ circuit_backup_dir }} -name 'circuit-school-*.archive.gz' -mtime +{{ circuit_backup_keep_days }} -delete
+echo "backup written to $backup"

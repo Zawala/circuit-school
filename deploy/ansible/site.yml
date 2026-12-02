@@ -1,0 +1,11 @@
+---
+# Deploys Circuit School to one Debian or Ubuntu VM.
+#   ansible-playbook site.yml                 full run (safe to repeat)
+#   ansible-playbook site.yml --tags app      redeploy the application only
+#   ansible-playbook site.yml --check --diff  preview, changing nothing
+- name: Deploy Circuit School
+  hosts: circuit_school
+  become: true
+  gather_facts: true
+  roles:
+    - circuit

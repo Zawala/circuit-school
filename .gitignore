@@ -3,3 +3,9 @@
 /.env
 /deploy/web/node_modules/
 /deploy/web/dist/
+
+# Ansible: real inventory, vault and generated secrets
+/deploy/ansible/.secrets/
+/deploy/ansible/inventory/hosts.yml
+/deploy/ansible/inventory/group_vars/circuit_school/vars.yml
+/deploy/ansible/inventory/group_vars/circuit_school/vault.yml

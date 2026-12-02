@@ -1,0 +1,11 @@
+---
+# Copy to inventory/hosts.yml and edit.
+all:
+  children:
+    circuit_school:
+      hosts:
+        school:
+          ansible_host: 203.0.113.10      # the VM's public IP or DNS name
+          ansible_user: ubuntu            # a user that can sudo
+          # ansible_port: 22
+          # ansible_ssh_private_key_file: ~/.ssh/id_ed25519

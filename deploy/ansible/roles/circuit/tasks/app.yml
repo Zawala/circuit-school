@@ -1,0 +1,67 @@
+---
+- name: Create the install directory
+  ansible.builtin.file:
+    path: "{{ circuit_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Upload the application files
+  ansible.posix.synchronize:
+    src: "{{ circuit_source_dir }}/"
+    dest: "{{ circuit_install_dir }}/"
+    recursive: true
+    delete: true
+    # Files belong to root on the VM, whoever owns them on the controller.
+    owner: false
+    group: false
+    perms: false
+    # Directories 755, files 644 (keeping the executable bit where a file already had it).
+    rsync_opts: "{{ ['--chmod=u=rwX,go=rX'] + (circuit_sync_excludes | map('regex_replace', '^(.*)$', '--exclude=\\1') | list) }}"
+  register: circuit_upload
+
+- name: Write the settings file (contains secrets)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ circuit_install_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  register: circuit_env
+
+- name: Check that the Compose file is valid
+  ansible.builtin.command:
+    cmd: docker compose config --quiet
+    chdir: "{{ circuit_install_dir }}"
+  changed_when: false
+
+# Builds the images (running every test), then starts or updates the services and waits until they are healthy.
+# Data volumes are never removed.
+- name: Build and start the stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ circuit_install_dir }}"
+    build: always
+    state: present
+    remove_orphans: true
+    wait: true
+    wait_timeout: "{{ circuit_wait_timeout | int }}"
+  register: circuit_stack
+
+- name: Wait for the public health check
+  ansible.builtin.uri:
+    url: "{{ circuit_healthcheck_url }}"
+    return_content: true
+  register: circuit_health
+  until: circuit_health.status == 200
+  retries: 18
+  delay: 10
+  when: circuit_verify_public | bool
+
+- name: Summary
+  ansible.builtin.debug:
+    msg:
+      - "Circuit School is running at {{ circuit_public_origin }}"
+      - "{{ 'Sign in with ' ~ circuit_admin_email ~ ' to get the Admin tab.' if circuit_admin_email | length > 0 else 'No administrator is configured.' }}"

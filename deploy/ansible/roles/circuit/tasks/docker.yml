@@ -1,0 +1,30 @@
+---
+- name: Install packages needed to add Docker's repository and upload files
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, python3-debian, rsync]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Add Docker's apt repository (signing key is fetched and pinned to it)
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+    suites: "{{ circuit_docker_apt_release }}"
+    components: stable
+    architectures: "{{ 'amd64' if ansible_facts['architecture'] == 'x86_64' else 'arm64' }}"
+    signed_by: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg"
+    state: present
+
+- name: Install Docker Engine and the Compose plugin
+  ansible.builtin.apt:
+    name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+    state: present
+    update_cache: true
+
+- name: Start Docker now and at boot
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
