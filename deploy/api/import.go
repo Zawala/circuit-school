@@ -88,7 +88,7 @@ func (a *app) importProgress(w http.ResponseWriter, r *http.Request, user string
 		respond(w, map[string]any{"imported": 0, "skipped": "account already has progress"})
 		return
 	}
-	runs := runsFromLegacy(user, save, a.missions)
+	runs := runsFromLegacy(user, save, a.course().Missions)
 	if len(runs) > 0 {
 		docs := make([]any, len(runs))
 		for i, s := range runs {

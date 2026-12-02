@@ -49,6 +49,42 @@ docker compose exec -T mongo sh -ec 'exec mongorestore --username root --passwor
 docker compose up -d --wait
 ```
 
+### Manage learners and content (admin)
+
+The account named in `ADMIN_EMAIL` gets an **Admin** tab with three views.
+
+- **Overview:** learner count, completion per mission, recent activity.
+- **Learners:** search every learner and open one to see their progress per track, each mission's best score, and the questions they missed.
+- **Curriculum:** upload JSON to add a new track, add topics to a track, or add missions to a topic, with no rebuild or restart. **Validate** first (nothing changes), then **Apply**. Learners see the new content straight away.
+
+MongoDB is the source of truth for content. The bundled curriculum only seeds an empty database on first start, so later image updates never overwrite what an admin uploaded. Uploads only add or update: nothing is deleted, and a mission can never move to another track or topic, because learner progress is tied to its id. A learner halfway through a mission keeps the questions they started with; **Replay** picks up the edit.
+
+Use **Download the current curriculum** to get a backup or a starting point, and **Download an example** for a minimal file. The format:
+
+```json
+{
+  "tracks": [{
+    "id": "security", "name": "Security Engineering", "description": "…", "accent": "#f2b84b",
+    "topics": [{ "id": "authn", "label": "Authentication", "readings": [["OWASP", "https://…"]] }]
+  }],
+  "missions": [{
+    "track": "security", "topic": "authn", "mode": 0, "title": "…", "brief": "…",
+    "questions": [{
+      "prompt": "…", "example": "…",
+      "options": [{ "label": "the correct answer", "feedback": "…" }, { "label": "…", "feedback": "…" }]
+    }]
+  }]
+}
+```
+
+- **The first option of every question is the correct one.** The player shuffles the order for each learner.
+- To add to an existing track or topic, name it by its `id`; only the topics and missions you list are added or changed.
+- `mode` is the level: 0 Foundations, 1 Engineering practice, 2 Interview challenge. The levels themselves are fixed.
+- Mission `id` defaults to `track-topic-mode` and question ids to `<mission id>-q<n>`; give an explicit `id` when a topic has more than one mission at the same level. Ids use lowercase letters, digits and dashes.
+- Limits: 1-10 questions per mission, 2-5 options per question, `http(s)` reading links, 5 MB per upload.
+- Unknown fields and typos are rejected with the path of the problem (for example `missions[3].questions[1].options`), and a rejected upload changes nothing.
+- Run a single API container: uploads are serialized within one process.
+
 ## Standalone browser edition
 
 Open [dist/index.html](dist/index.html) in your browser to play. The HTML, JavaScript, and styles are bundled in the `dist` folder. Keep those files together.

@@ -39,3 +39,42 @@ export function readLegacySave(storage) {
     return any ? out : null
   } catch { return null }
 }
+
+const BUILTIN_TRACKS = new Set(['systems', 'ai'])
+
+// The track that follows `id`, for the "Switch to ..." button. Null when there is nothing to switch to.
+export function nextTrack(tracks, id) {
+  if (tracks.length < 2) return null
+  const i = tracks.findIndex(t => t.id === id)
+  return tracks[(i + 1) % tracks.length]
+}
+
+// The two original tracks keep their stylesheet colors; tracks added by an admin bring their own accent.
+export const customAccent = track => (track && !BUILTIN_TRACKS.has(track.id) && track.accent) || null
+
+export function trackStyle(track) {
+  const accent = customAccent(track)
+  return accent ? { '--accent': accent } : {}
+}
+export function tileStyle(track) {
+  const accent = customAccent(track)
+  return accent ? { background: accent + '26', borderColor: accent + '80', color: '#2b3340' } : {}
+}
+
+// Plain-language lines describing what an upload adds or updates.
+export function changeSummary(plan) {
+  const lines = []
+  const list = (label, items) => {
+    if (!items.length) return
+    const shown = items.length > 6 ? items.slice(0, 6).join(', ') + ' and ' + (items.length - 6) + ' more' : items.join(', ')
+    lines.push(label + ' (' + items.length + '): ' + shown)
+  }
+  list('New tracks', plan.tracks.added)
+  list('Updated tracks', plan.tracks.updated)
+  list('New topics', plan.topics.added)
+  list('Updated topics', plan.topics.updated)
+  list('New missions', plan.missions.added)
+  list('Updated missions', plan.missions.updated)
+  if (!lines.length) lines.push('No changes: everything in this file is already up to date.')
+  return lines
+}

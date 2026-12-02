@@ -1,5 +1,5 @@
 // Low-resolution isometric sprites, drawn on a fixed pixel grid.
-function drawSprite(canvas, type) {
+function drawSprite(canvas, type, accent) {
   const ctx = canvas.getContext('2d');
   const ink = '#141d38';
   function poly(points, fill, stroke) {
@@ -19,7 +19,7 @@ function drawSprite(canvas, type) {
     poly([a,b,f,e],c[0],ink);
   }
   ctx.clearRect(0,0,180,156);
-  const ai=type==='ai', col=ai?'#bb91ec':'#65d8cb';
+  const ai=type==='ai', custom=!!accent&&type!=='ai'&&type!=='systems', col=custom?accent:ai?'#bb91ec':'#65d8cb';
   for(let i=0;i<24;i++){
     const x=(i*67+13)%176,y=(i*47+5)%145;
     ctx.fillStyle=i%3===0?col:'#68758f';ctx.fillRect(x,y,i%4===0?2:1,1);
@@ -57,4 +57,5 @@ function drawSprite(canvas, type) {
     facets.forEach((f,i)=>poly(f.map(n=>nodes[n]),colors[i%colors.length],'#624d82'));
     nodes.forEach(([x,y],i)=>{ctx.fillStyle=ink;ctx.fillRect(x-3,y-3,7,7);ctx.fillStyle=i%3===0?'#eaffac':'#edd2ff';ctx.fillRect(x-2,y-2,4,4);});
   }
+  if(custom){ctx.globalCompositeOperation='source-atop';ctx.globalAlpha=.55;ctx.fillStyle=accent;ctx.fillRect(0,0,180,156);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';}
 }

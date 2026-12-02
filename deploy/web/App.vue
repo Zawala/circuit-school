@@ -1,37 +1,38 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
+import AdminPanel from './AdminPanel.vue'
 import Decision from './Decision.vue'
-import { completedCount, nextMission, readLegacySave, resumable, savedByMission, statusText } from './logic.js'
+import { api, setUnauthorizedHandler } from './api.js'
+import {
+  completedCount, customAccent, nextMission, nextTrack, readLegacySave, resumable, savedByMission,
+  statusText, tileStyle, trackStyle,
+} from './logic.js'
 
 const catalog = ref(null)
 const user = ref(null)
 const progress = ref([])
 const page = ref('home')
-const track = ref('systems')
+const track = ref('')
 const level = ref(0)
 const run = ref(null)
 const busy = ref(false)
 const error = ref('')
 const saveState = ref('idle')
-const stats = ref(null)
 const legacy = ref(null)
 const legacyHidden = ref(false)
-const tracks = ['systems', 'ai']
+
+const tracks = computed(() => catalog.value?.tracks || [])
+const trackOf = id => tracks.value.find(t => t.id === id)
 const visible = computed(() => (catalog.value?.missions || []).filter(m => m.track === track.value && m.mode === level.value))
 const saved = computed(() => savedByMission(progress.value))
-const otherTrack = computed(() => (mission.value?.track === 'ai' ? 'systems' : 'ai'))
 const mission = computed(() => run.value?.mission)
-const vSprite = { mounted(canvas, binding) { window.drawSprite(canvas, binding.value) } }
+const otherTrack = computed(() => nextTrack(tracks.value, mission.value?.track))
+// Sprites are drawn by art.js; tracks added by an admin pass their accent so the sprite is tinted.
+const vSprite = { mounted(canvas, { value }) { window.drawSprite(canvas, value.id, customAccent(value)) } }
 
-async function request(path, body) {
-  const options = body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-  }
-  const res = await fetch(path, options)
-  if (res.status === 401) { user.value = null; progress.value = []; run.value = null; page.value = 'home' }
-  if (!res.ok) throw new Error((await res.text()).trim() || 'Request failed')
-  return res.status === 204 ? null : res.json()
-}
+setUnauthorizedHandler(() => { user.value = null; progress.value = []; run.value = null; page.value = 'home' })
+const request = api
+
 // Moves keyboard focus to the new content, like the original game did after each step.
 async function focusMain() {
   await nextTick()
@@ -48,6 +49,10 @@ async function perform(work, focus = false) {
   finally { busy.value = false }
 }
 const refresh = async () => { progress.value = await request('/api/progress') }
+async function loadCatalog() {
+  catalog.value = await request('/api/catalog')
+  if (!trackOf(track.value)) track.value = tracks.value[0]?.id || ''
+}
 function goHome() { page.value = 'home'; location.hash = ''; run.value = null; focusMain() }
 function showProgress() {
   perform(async () => {
@@ -58,7 +63,10 @@ function showProgress() {
   }, true)
 }
 function showAdmin() {
-  perform(async () => { stats.value = await request('/api/admin/stats'); location.hash = 'admin'; page.value = 'admin' }, true)
+  location.hash = 'admin'
+  page.value = 'admin'
+  run.value = null
+  focusMain()
 }
 function signIn(destination = '') {
   if (destination) sessionStorage.setItem('destination', destination)
@@ -79,7 +87,7 @@ function open(id) {
 const choose = (key, current) => nextMission(catalog.value.missions, progress.value, saved.value, key, current)
 const completed = key => completedCount(catalog.value.missions, saved.value, key)
 const total = key => catalog.value.missions.filter(m => m.track === key).length
-function topic(m) { return catalog.value.tracks[m.track].topics.find(([id]) => id === m.topic)?.[1] || m.topic }
+function topic(m) { return trackOf(m.track)?.topics.find(t => t.id === m.topic)?.label || m.topic }
 const status = m => statusText(m, saved.value)
 const canResume = key => resumable(saved.value[choose(key)])
 async function send(kind, values = {}) {
@@ -107,7 +115,7 @@ function importLegacy() {
   })
 }
 async function route(destination) {
-  if (destination === 'admin' && user.value?.isAdmin) { stats.value = await request('/api/admin/stats'); page.value = 'admin'; return }
+  if (destination === 'admin' && user.value?.isAdmin) { page.value = 'admin'; run.value = null; return }
   if (destination === 'progress' && user.value) { await refresh(); page.value = 'progress'; return }
   if (destination.startsWith('mission/') && user.value) {
     const id = decodeURIComponent(destination.slice(8))
@@ -119,7 +127,7 @@ async function route(destination) {
   page.value = 'home'
 }
 onMounted(() => perform(async () => {
-  ;[catalog.value, user.value] = await Promise.all([request('/api/catalog'), request('/api/me')])
+  ;[user.value] = await Promise.all([request('/api/me'), loadCatalog()])
   if (user.value) await refresh()
   if (user.value && !progress.value.length) legacy.value = readLegacySave(localStorage)
   const destination = sessionStorage.getItem('destination') || location.hash.slice(1)
@@ -145,34 +153,37 @@ onMounted(() => perform(async () => {
   <main>
     <p v-if="error" class="panel" role="alert">{{ error }}<a href="/">Return to mission control</a></p>
     <p v-if="!catalog && !error" role="status">Loading mission library…</p>
-    <section v-if="legacy && !legacyHidden && page !== 'mission'" class="panel" aria-labelledby="import-title">
+    <section v-if="legacy && !legacyHidden && page !== 'mission' && page !== 'admin'" class="panel" aria-labelledby="import-title">
       <h2 id="import-title">Bring your progress along</h2>
       <p>This browser holds progress from the standalone version of Circuit School. Import it into your account to keep your scores and missed questions.</p>
       <div class="buttons"><button class="primary" :disabled="busy" @click="importLegacy">Import progress</button><button class="quiet" @click="legacyHidden = true">Not now</button></div>
     </section>
     <template v-if="catalog && page === 'home'">
       <h1>Mission control</h1><p class="intro">Pick a track, make engineering decisions, and learn from the outcome.</p>
-      <div class="cards"><article v-for="(key, i) in tracks" :key="key" :class="['track',key]">
-        <canvas width="180" height="156" v-sprite="key" aria-hidden="true"></canvas>
-        <span class="meta"><b></b>Track 0{{ i + 1 }}</span><h2>{{ catalog.tracks[key].name }}</h2><p>{{ catalog.tracks[key].description }}</p>
-        <div class="foot"><button class="action" :disabled="busy" @click="open(choose(key))"><i class="play"></i>{{ canResume(key) ? 'Resume mission' : completed(key) === total(key) ? 'Replay track' : 'Start mission' }}</button>
-          <div class="meter">{{ completed(key) }} / {{ total(key) }} missions<span class="rail"><i :style="{width: completed(key) / total(key) * 100 + '%'}"></i></span></div></div>
+      <p v-if="!tracks.length" class="panel">No tracks have been published yet.</p>
+      <div class="cards"><article v-for="(t, i) in tracks" :key="t.id" :class="['track', t.id, {custom: customAccent(t)}]" :style="trackStyle(t)">
+        <canvas width="180" height="156" v-sprite="t" aria-hidden="true"></canvas>
+        <span class="meta"><b></b>Track {{ String(i + 1).padStart(2, '0') }}</span><h2>{{ t.name }}</h2><p>{{ t.description }}</p>
+        <div class="foot"><button class="action" :disabled="busy || !total(t.id)" @click="open(choose(t.id))"><i class="play"></i>{{ canResume(t.id) ? 'Resume mission' : total(t.id) && completed(t.id) === total(t.id) ? 'Replay track' : 'Start mission' }}</button>
+          <div class="meter">{{ completed(t.id) }} / {{ total(t.id) }} missions<span class="rail"><i :style="{width: (total(t.id) ? completed(t.id) / total(t.id) * 100 : 0) + '%'}"></i></span></div></div>
       </article></div>
-      <section class="library"><div class="heading"><h2>Mission library</h2><span class="count">{{ catalog.missions.length }} missions</span></div>
-        <div class="tools"><div class="switch"><button v-for="key in tracks" :key="key" :class="{on:track===key}" :aria-pressed="track===key" @click="track=key">{{ catalog.tracks[key].name }}</button></div>
+      <section v-if="tracks.length" class="library"><div class="heading"><h2>Mission library</h2><span class="count">{{ catalog.missions.length }} missions</span></div>
+        <div class="tools"><div class="switch"><button v-for="t in tracks" :key="t.id" :class="{on:track===t.id}" :style="customAccent(t) ? {'--dot': customAccent(t)} : {}" :aria-pressed="track===t.id" @click="track=t.id">{{ t.name }}</button></div>
         <label class="filter">Level <select v-model.number="level"><option v-for="(v,i) in catalog.modes" :key="v" :value="i">{{ v }}</option></select></label></div>
-        <template v-for="cases in [true,false]" :key="String(cases)"><h3 class="subhead">{{ cases ? 'NVIDIA case study' : 'Core missions' }}</h3>
+        <p v-if="!visible.length" class="panel">No missions at this level yet.</p>
+        <template v-for="cases in [true,false]" :key="String(cases)"><template v-if="visible.some(m => m.caseStudy === cases)"><h3 class="subhead">{{ cases ? 'Case studies' : 'Core missions' }}</h3>
           <div class="list"><button v-for="(m,i) in visible.filter(m => m.caseStudy === cases)" :key="m.id" class="row" :disabled="busy" @click="open(m.id)">
-            <span :class="['tile',{'ai-tile':track==='ai'}]">{{ String(i+1).padStart(2,'0') }}</span>
+            <span :class="['tile',{'ai-tile':track==='ai'}]" :style="tileStyle(trackOf(track))">{{ String(i+1).padStart(2,'0') }}</span>
             <span class="name"><strong>{{ m.title }}</strong><small>{{ topic(m) }}</small></span><span class="score">{{ status(m) }}</span><span class="chev">›</span>
           </button></div>
-        </template>
+        </template></template>
       </section>
     </template>
     <template v-if="catalog && page === 'progress'">
       <h1>My progress</h1><p class="intro">Your mission scores and decisions to revisit, saved by track.</p>
-      <div class="switch"><button v-for="key in tracks" :key="key" :class="{on:track===key}" @click="track=key">{{ catalog.tracks[key].name }}</button></div>
-      <div class="panel"><h2>{{ catalog.tracks[track].name }}</h2><div class="resultline"><span class="bigscore">{{ completed(track) }}/{{ total(track) }}</span> missions completed</div></div>
+      <div class="switch"><button v-for="t in tracks" :key="t.id" :class="{on:track===t.id}" :style="customAccent(t) ? {'--dot': customAccent(t)} : {}" @click="track=t.id">{{ t.name }}</button></div>
+      <template v-if="trackOf(track)">
+      <div class="panel"><h2>{{ trackOf(track).name }}</h2><div class="resultline"><span class="bigscore">{{ completed(track) }}/{{ total(track) }}</span> missions completed</div></div>
       <h2 class="subhead">Review missed questions</h2>
       <p v-if="!catalog.missions.some(m=>m.track===track && Object.keys(saved[m.id]?.missed || {}).length)" class="panel">Your review list is clear.</p>
       <div class="list"><template v-for="m in catalog.missions.filter(m=>m.track===track)" :key="m.id">
@@ -181,19 +192,12 @@ onMounted(() => perform(async () => {
       <h2 class="subhead">Mission scores</h2><details v-for="(mode,i) in catalog.modes" :key="i" class="panel" :open="i===level"><summary>{{ mode }}</summary>
         <button v-for="m in catalog.missions.filter(m=>m.track===track && m.mode===i)" :key="m.id" class="row" :disabled="busy" @click="open(m.id)">{{ m.title }}<span class="score">{{ status(m) }}</span></button>
       </details>
+      </template>
     </template>
-    <template v-if="catalog && page === 'admin' && stats">
-      <h1>Administration</h1><p class="intro">Learners and mission completion across the school.</p>
-      <div class="panel"><div class="resultline"><span class="bigscore">{{ stats.users }}</span> learners registered</div></div>
-      <h2 class="subhead">Mission completion</h2>
-      <p v-if="!stats.missions.length" class="panel">No mission has been completed yet.</p>
-      <div class="list"><div v-for="m in stats.missions" :key="m.id" class="row"><span class="name"><strong>{{ m.title }}</strong><small>{{ m.completed }} completed · average best {{ m.average.toFixed(1) }}</small></span></div></div>
-      <h2 class="subhead">Recent activity</h2>
-      <div class="list"><div v-for="(r, i) in stats.recent" :key="i" class="row"><span class="name"><strong>{{ r.email || 'Unknown learner' }}</strong><small>{{ r.mission }} · {{ r.phase }} · {{ new Date(r.updated).toLocaleString() }}</small></span><span class="score">{{ r.best >= 0 ? 'Best ' + r.best : '' }}</span></div></div>
-    </template>
+    <AdminPanel v-if="catalog && page === 'admin' && user?.isAdmin" :catalog="catalog" @catalog-changed="loadCatalog" />
     <div v-if="run && page === 'mission'" class="study">
-      <div class="detailtop"><button class="quiet" :disabled="busy" @click="goHome">Mission library</button><button class="quiet" :disabled="busy" @click="open(choose(otherTrack))">Switch to {{ catalog.tracks[otherTrack].name }}</button></div>
-      <p class="tag">{{ catalog.tracks[mission.track].name }} · {{ catalog.modes[mission.mode] }}</p><h1>{{ mission.title }}</h1><p class="topicline">{{ topic(mission) }}</p>
+      <div class="detailtop"><button class="quiet" :disabled="busy" @click="goHome">Mission library</button><button v-if="otherTrack" class="quiet" :disabled="busy || !total(otherTrack.id)" @click="open(choose(otherTrack.id))">Switch to {{ otherTrack.name }}</button></div>
+      <p class="tag">{{ trackOf(mission.track)?.name }} · {{ catalog.modes[mission.mode] }}</p><h1>{{ mission.title }}</h1><p class="topicline">{{ topic(mission) }}</p>
       <section v-if="run.phase === 'brief' && !run.review" class="panel"><h2>Mission briefing</h2><p>{{ mission.brief }}</p>
         <div class="buttons"><button class="primary" :disabled="busy" @click="act('next')">Make your first decision</button><span class="kicker">{{ mission.count }} decisions</span></div>
       </section>
@@ -208,13 +212,16 @@ onMounted(() => perform(async () => {
         <div class="buttons" v-if="run.phase === 'feedback'"><button class="primary" :disabled="busy" @click="act('next')">{{ run.index+1 === mission.count ? 'See results' : 'Next decision' }}</button></div>
       </section>
       <section v-else-if="run.phase === 'result'" class="panel"><h2>Mission complete</h2><p class="resultline"><strong class="bigscore">{{ run.score }}/{{ mission.count }}</strong> correct decisions</p><p>Personal best: {{ run.best }}/{{ mission.count }}</p>
-        <div class="buttons"><button class="primary" :disabled="busy" @click="open(choose(track,mission.id))">Next mission</button><button class="quiet" :disabled="busy" @click="showProgress">My progress</button><button class="quiet" :disabled="busy" @click="act('replay')">Replay mission</button></div>
+        <div class="buttons"><button class="primary" :disabled="busy" @click="open(choose(track,mission.id))">Next mission</button><button class="quiet" :disabled="busy" @click="act('replay')">Replay mission</button><button class="quiet" :disabled="busy" @click="showProgress">My progress</button></div>
       </section>
     </div>
   </main>
 </template>
-<style scoped>
+<style>
 #save a, #save button { color: inherit; font: inherit; }
 #save button { background: none; border: 0; padding: 0; text-decoration: underline; }
 #save.warn { color: #ffb4a8; }
+/* Tracks added by an admin bring an accent color; the two original tracks keep the stylesheet colors. */
+.track.custom { background: color-mix(in srgb, var(--accent) 14%, #1e2733); border-color: color-mix(in srgb, var(--accent) 30%, #1e2733); }
+.switch button[style*="--dot"]:before { background: var(--dot) !important; }
 </style>

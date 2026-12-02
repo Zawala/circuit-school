@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { completedCount, nextMission, readLegacySave, savedByMission, statusText } from './logic.js'
+import { changeSummary, completedCount, customAccent, nextMission, nextTrack, readLegacySave, savedByMission, statusText, tileStyle, trackStyle } from './logic.js'
 
 const missions = [
   { id: 'a', track: 'systems', count: 3 }, { id: 'b', track: 'systems', count: 3 },
@@ -57,5 +57,42 @@ describe('legacy browser save', () => {
     expect(readLegacySave(store(null))).toBeNull()
     expect(readLegacySave(store('{not json'))).toBeNull()
     expect(readLegacySave(store(JSON.stringify({ systems: { best: {}, missed: [] } })))).toBeNull()
+  })
+})
+
+describe('admin-defined tracks', () => {
+  const tracks = [{ id: 'systems' }, { id: 'ai' }, { id: 'security', accent: '#f2b84b' }]
+  it('cycles to the next track and has none to offer when there is only one', () => {
+    expect(nextTrack(tracks, 'systems').id).toBe('ai')
+    expect(nextTrack(tracks, 'security').id).toBe('systems')
+    expect(nextTrack([tracks[0]], 'systems')).toBeNull()
+    expect(nextTrack([], 'x')).toBeNull()
+  })
+  it('only custom tracks override the stylesheet accent', () => {
+    expect(trackStyle({ id: 'systems', accent: '#65d8cb' })).toEqual({})
+    expect(trackStyle(tracks[2])).toEqual({ '--accent': '#f2b84b' })
+    expect(trackStyle({ id: 'plain' })).toEqual({})
+    expect(customAccent(undefined)).toBeNull()
+    expect(tileStyle(tracks[2]).borderColor).toBe('#f2b84b80')
+  })
+  it('selects missions in a custom track like any other', () => {
+    const all = [...missions, { id: 's1', track: 'security', count: 3 }, { id: 's2', track: 'security', count: 3 }]
+    const done = [{ mission: 's1', best: 3, phase: 'result' }]
+    expect(nextMission(all, done, savedByMission(done), 'security')).toBe('s2')
+    expect(completedCount(all, savedByMission(done), 'security')).toBe(1)
+  })
+})
+
+describe('upload summary', () => {
+  const empty = () => ({ added: [], updated: [], unchanged: 0 })
+  it('lists additions and updates and shortens long lists', () => {
+    const plan = { tracks: { ...empty(), added: ['security'] }, topics: { ...empty(), added: ['security/authn'] }, missions: { ...empty(), added: Array.from({ length: 9 }, (_, i) => 'm' + i), updated: ['x'] } }
+    const lines = changeSummary(plan)
+    expect(lines[0]).toBe('New tracks (1): security')
+    expect(lines.find(l => l.startsWith('New missions'))).toBe('New missions (9): m0, m1, m2, m3, m4, m5 and 3 more')
+    expect(lines).toContain('Updated missions (1): x')
+  })
+  it('says so when nothing would change', () => {
+    expect(changeSummary({ tracks: empty(), topics: empty(), missions: { ...empty(), unchanged: 3 } })).toEqual(['No changes: everything in this file is already up to date.'])
   })
 })

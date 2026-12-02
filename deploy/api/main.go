@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,15 +30,13 @@ import (
 type app struct {
 	db         *mongo.Database
 	kv         kvStore
-	catalogs   func(ctx context.Context) (string, error)
+	cur        atomic.Pointer[course]
 	origin     string
 	adminEmail string
 	secure     bool
 	oauth      oauth2.Config
 	verifier   *oidc.IDTokenVerifier
 	domains    []string
-	missions   map[string]mission
-	version    string
 }
 
 func required(key string) string {
@@ -108,7 +107,6 @@ func main() {
 		oauth:      oauth2.Config{ClientID: clientID, ClientSecret: required("GOOGLE_CLIENT_SECRET"), RedirectURL: origin + "/auth/callback", Scopes: []string{"openid", "email", "profile"}, Endpoint: google.Endpoint},
 		verifier:   oidc.NewVerifier(issuer, oidc.NewRemoteKeySet(root, "https://www.googleapis.com/oauth2/v3/certs"), &oidc.Config{ClientID: clientID}),
 	}
-	a.catalogs = a.storedCatalog
 	if err := a.initialize(root); err != nil {
 		log.Fatal(err)
 	}
@@ -128,6 +126,12 @@ func main() {
 	mux.HandleFunc("GET /api/progress", a.auth(a.progress))
 	mux.HandleFunc("POST /api/import", a.auth(a.importProgress))
 	mux.HandleFunc("GET /api/admin/stats", a.auth(a.adminOnly(a.stats)))
+	mux.HandleFunc("GET /api/admin/users", a.auth(a.adminOnly(a.adminUsers)))
+	mux.HandleFunc("GET /api/admin/users/{id}", a.auth(a.adminOnly(a.adminUser)))
+	mux.HandleFunc("POST /api/admin/curriculum", a.auth(a.adminOnly(a.uploadCurriculum)))
+	mux.HandleFunc("GET /api/admin/curriculum/export", a.auth(a.adminOnly(a.exportCurriculum)))
+	mux.HandleFunc("GET /api/admin/curriculum/example", a.auth(a.adminOnly(a.exampleCurriculum)))
+	mux.HandleFunc("GET /api/admin/uploads", a.auth(a.adminOnly(a.uploadHistory)))
 	mux.HandleFunc("POST /api/missions/{mission}/open", a.auth(a.open))
 	mux.HandleFunc("POST /api/missions/{mission}/action", a.auth(a.action))
 	server := &http.Server{Addr: ":8080", Handler: a.guard(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
@@ -171,5 +175,9 @@ func (a *app) initialize(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return a.loadCourse(ctx)
+	if err := a.ensureCurriculum(ctx); err != nil {
+		return err
+	}
+	go a.watchCourse(ctx)
+	return nil
 }

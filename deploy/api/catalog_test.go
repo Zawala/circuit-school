@@ -36,54 +36,41 @@ func (f *fakeKV) Set(_ context.Context, key, value string, _ time.Duration) erro
 	return nil
 }
 
-func catalogApp(kv *fakeKV, reads *int) *app {
-	return &app{version: "v1", kv: kv, catalogs: func(context.Context) (string, error) {
-		*reads++
-		return `{"missions":[]}`, nil
-	}}
+func catalogApp(kv *fakeKV, version, catalog string) *app {
+	a := &app{kv: kv}
+	a.cur.Store(&course{Version: version, Catalog: catalog})
+	return a
 }
 
-func TestCatalogIsReadFromMongoOnceThenCached(t *testing.T) {
-	kv, reads := &fakeKV{data: map[string]string{}}, 0
-	a := catalogApp(kv, &reads)
+func TestCatalogIsCachedPerCurriculumVersion(t *testing.T) {
+	kv := &fakeKV{data: map[string]string{}}
+	a := catalogApp(kv, "v1", `{"missions":["old"]}`)
 	for i := 0; i < 3; i++ {
-		if got, err := a.catalogJSON(context.Background()); err != nil || got != `{"missions":[]}` {
-			t.Fatalf("got %q, %v", got, err)
+		if got := a.catalogJSON(context.Background()); got != `{"missions":["old"]}` {
+			t.Fatalf("got %q", got)
 		}
 	}
-	if reads != 1 || kv.sets != 1 {
-		t.Fatalf("expected one Mongo read and one cache write, got %d and %d", reads, kv.sets)
+	if kv.sets != 1 {
+		t.Fatalf("expected one cache write for three reads, got %d", kv.sets)
 	}
 }
 
-func TestCatalogKeyIncludesCurriculumVersion(t *testing.T) {
-	kv, reads := &fakeKV{data: map[string]string{}}, 0
-	a := catalogApp(kv, &reads)
+func TestNewVersionBypassesStaleCache(t *testing.T) {
+	kv := &fakeKV{data: map[string]string{}}
+	a := catalogApp(kv, "v1", `{"missions":["old"]}`)
 	a.catalogJSON(context.Background())
-	a.version = "v2"
-	a.catalogJSON(context.Background())
-	if reads != 2 {
-		t.Fatalf("a new curriculum version must not reuse the old cache entry (reads=%d)", reads)
+	a.cur.Store(&course{Version: "v2", Catalog: `{"missions":["new"]}`})
+	if got := a.catalogJSON(context.Background()); got != `{"missions":["new"]}` {
+		t.Fatalf("an upload must show immediately, but the stale cache entry was served: %q", got)
 	}
 }
 
 func TestCatalogStillServedWhenRedisIsDown(t *testing.T) {
-	kv, reads := &fakeKV{data: map[string]string{}, down: true}, 0
-	a := catalogApp(kv, &reads)
-	for i := 0; i < 2; i++ {
-		if got, err := a.catalogJSON(context.Background()); err != nil || got == "" {
-			t.Fatalf("Redis outage broke the catalog: %q, %v", got, err)
-		}
-	}
-	if reads != 2 {
-		t.Fatalf("expected a Mongo read per request while Redis is down, got %d", reads)
-	}
-}
-
-func TestCatalogFailsWhenBothStoresFail(t *testing.T) {
 	kv := &fakeKV{data: map[string]string{}, down: true}
-	a := &app{version: "v1", kv: kv, catalogs: func(context.Context) (string, error) { return "", errors.New("mongo down") }}
-	if _, err := a.catalogJSON(context.Background()); err == nil {
-		t.Fatal("expected an error")
+	a := catalogApp(kv, "v1", `{"missions":[]}`)
+	for i := 0; i < 2; i++ {
+		if got := a.catalogJSON(context.Background()); got != `{"missions":[]}` {
+			t.Fatalf("Redis outage broke the catalog: %q", got)
+		}
 	}
 }

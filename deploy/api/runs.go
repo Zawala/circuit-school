@@ -74,7 +74,7 @@ func (a *app) open(w http.ResponseWriter, r *http.Request, user string) {
 	col := a.db.Collection("runs")
 	err := col.FindOne(r.Context(), filter).Decode(&s)
 	if errors.Is(err, mongo.ErrNoDocuments) {
-		m, ok := a.missions[r.PathValue("mission")]
+		m, ok := a.course().Missions[r.PathValue("mission")]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -199,7 +199,7 @@ func (a *app) action(w http.ResponseWriter, r *http.Request, user string) {
 		respond(w, s.view())
 		return
 	}
-	review, err := s.apply(cmd, a.missions[s.Mission])
+	review, err := s.apply(cmd, a.course().Missions[s.Mission])
 	if err != nil {
 		http.Error(w, err.Error(), 409)
 		return
