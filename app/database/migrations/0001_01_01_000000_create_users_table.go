@@ -12,10 +12,15 @@ func createUsersTable(ctx context.Context) error {
 		table.ID()
 		table.String("name")
 		table.String("email").Unique()
+		table.String("role").Default("learner")
+		table.String("provider").Nullable()
+		table.String("provider_id").Nullable()
 		table.Timestamp("email_verified_at").Nullable()
-		table.String("password")
+		table.String("password").Nullable()
 		table.RememberToken()
 		table.Timestamps()
+
+		table.Unique("provider", "provider_id")
 	})
 	if err != nil {
 		return err

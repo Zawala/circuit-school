@@ -8,15 +8,28 @@ import (
 	"go.laravel.com/auth"
 )
 
+const (
+	RoleLearner = "learner"
+	RoleAdmin   = "admin"
+)
+
+// Learners sign in with Google only, so Password stays nil; it exists for the auth.User interface.
 type User struct {
 	ID              int64      `json:"id"`
 	Name            string     `json:"name"`
 	Email           string     `json:"email"`
+	Role            string     `json:"role" db:",default"`
+	Provider        *string    `json:"-"`
+	ProviderID      *string    `json:"-"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
-	Password        string     `json:"-"`
+	Password        *string    `json:"-"`
 	RememberToken   *string    `json:"-"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func (u User) IsAdmin() bool {
+	return u.Role == RoleAdmin
 }
 
 func (u User) AuthIdentifier() string {
@@ -24,7 +37,11 @@ func (u User) AuthIdentifier() string {
 }
 
 func (u User) AuthPassword() string {
-	return u.Password
+	if u.Password == nil {
+		return ""
+	}
+
+	return *u.Password
 }
 
 func (u User) AuthRememberToken() string {
