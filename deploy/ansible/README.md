@@ -69,3 +69,21 @@ Set in `vars.yml` or `vault.yml`. The full list with defaults is in `roles/circu
 - **Changing a database password.** The databases take their passwords on first start only. Changing `.secrets` or a `circuit_*_password` later will not change an existing database; see "Rotating credentials" in the main README.
 - **Existing `.env`.** The playbook owns `.env` on the VM and overwrites it every run.
 - **Single VM.** Run the playbook against one host. The API must stay a single container.
+
+## Development machine setup
+
+`dev-setup.yml` prepares your own Debian or Ubuntu (x86_64) machine for the Laravel Go edition. It installs:
+
+- **Go 1.27**: the newest patch release, downloaded from go.dev into `/usr/local/go` with its SHA-256 checked. Pin a release with `-e go_version=go1.27.5`.
+- **The Laravel CLI**: a pinned release from `laravel/cli-releases`, SHA-256 checked, installed into `~/.laravel/bin`. The remote install script is not run.
+- **Docker access**: adds your user to the `docker` group if Docker is installed.
+- **PostgreSQL**: a `circuit` role and the `circuit_school` and `circuit_school_test` databases. The generated password and a ready `DATABASE_URL` line are written to `.secrets/localhost/`.
+
+It also adds Go and the Laravel CLI to `PATH` in `~/.bashrc`.
+
+```sh
+cd deploy/ansible
+ansible-playbook -i localhost, dev-setup.yml -K
+```
+
+Afterwards, open a new terminal. If you were just added to the `docker` group, log out and back in as well. Running the playbook again is safe.

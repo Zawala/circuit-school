@@ -1,0 +1,272 @@
+---
+# Prepares this machine (Debian/Ubuntu, x86_64) for developing the Laravel Go edition:
+#   - Go 1.27 (latest patch from go.dev, SHA-256 verified) in /usr/local/go
+#   - the Laravel CLI (pinned release, SHA-256 verified) in ~/.laravel/bin
+#   - Docker access for your user (docker group)
+#   - a local PostgreSQL role and the circuit_school / circuit_school_test databases
+#
+#   cd deploy/ansible
+#   ansible-playbook -i localhost, dev-setup.yml -K          # -K asks for your sudo password
+#   ansible-playbook -i localhost, dev-setup.yml -K --check  # preview, changing nothing
+#
+# Safe to run again. Pin a Go release with -e go_version=go1.27.5.
+- name: Install Circuit School development prerequisites
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: false
+
+  vars:
+    go_series: "1.27"
+    go_version: ""                      # empty = newest stable release in go_series
+    go_root: /usr/local/go
+    laravel_cli_version: "0.5.2"
+    laravel_cli_sha256: 837225f490ed5ae5e698a753eaa761b29e500c4e718c97bfab1ba0fda6dd281e
+    laravel_cli_dir: "{{ ansible_facts.env.HOME }}/.laravel/bin"
+    dev_user: "{{ ansible_facts.user_id }}"
+    pg_role: circuit
+    pg_databases: [circuit_school, circuit_school_test]
+    secrets_dir: "{{ playbook_dir }}/.secrets/localhost"
+
+  pre_tasks:
+    - name: Check the platform
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.os_family == "Debian"
+          - ansible_facts.architecture == "x86_64"
+        fail_msg: This playbook supports Debian or Ubuntu on x86_64 only.
+
+  tasks:
+    # ---------------------------------------------------------------- packages
+    # A broken third-party apt source fails the apt module's cache refresh even though
+    # `apt-get update` only warns, so refresh separately and carry on with a warning.
+    - name: Refresh the apt cache
+      become: true
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      register: apt_refresh
+      failed_when: false
+
+    - name: Warn about apt sources that failed to refresh
+      when: apt_refresh.failed | default(false) or apt_refresh.msg is defined and 'Failed' in apt_refresh.msg
+      ansible.builtin.debug:
+        msg: >-
+          The apt cache did not refresh cleanly (run `sudo apt-get update` to see which source is broken).
+          Continuing with the existing package lists.
+
+    - name: Install system packages
+      become: true
+      ansible.builtin.apt:
+        name: [ca-certificates, curl, git, tar, xz-utils, postgresql, postgresql-client]
+        state: present
+
+    # ---------------------------------------------------------------------- Go
+    - name: Look up Go releases
+      ansible.builtin.uri:
+        url: https://go.dev/dl/?mode=json&include=all
+        return_content: true
+      register: go_releases
+      check_mode: false
+
+    - name: Choose the Go release and its Linux archive
+      ansible.builtin.set_fact:
+        go_release: >-
+          {{ go_releases.json | selectattr('stable')
+             | selectattr('version', 'equalto', go_version) | first
+             if go_version else
+             go_releases.json | selectattr('stable')
+             | selectattr('version', 'match', '^go' ~ (go_series | regex_escape) ~ '(\.|$)') | first }}
+
+    - name: Pick the linux-amd64 archive
+      ansible.builtin.set_fact:
+        go_archive: >-
+          {{ go_release.files | selectattr('os', 'equalto', 'linux')
+             | selectattr('arch', 'equalto', 'amd64')
+             | selectattr('kind', 'equalto', 'archive') | first }}
+
+    - name: Read the installed Go version
+      ansible.builtin.command: "{{ go_root }}/bin/go env GOVERSION"
+      register: go_installed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install {{ go_release.version }}
+      when: go_installed.stdout != go_release.version
+      block:
+        - name: Download {{ go_archive.filename }}
+          ansible.builtin.get_url:
+            url: "https://go.dev/dl/{{ go_archive.filename }}"
+            dest: "/tmp/{{ go_archive.filename }}"
+            checksum: "sha256:{{ go_archive.sha256 }}"
+            mode: "0644"
+
+        - name: Remove the previous Go installation
+          become: true
+          ansible.builtin.file:
+            path: "{{ go_root }}"
+            state: absent
+
+        - name: Unpack Go into {{ go_root | dirname }}
+          become: true
+          ansible.builtin.unarchive:
+            src: "/tmp/{{ go_archive.filename }}"
+            dest: "{{ go_root | dirname }}"
+            remote_src: true
+          ignore_errors: "{{ ansible_check_mode }}"
+
+        - name: Remove the downloaded archive
+          ansible.builtin.file:
+            path: "/tmp/{{ go_archive.filename }}"
+            state: absent
+
+    # ------------------------------------------------------------- Laravel CLI
+    - name: Read the installed Laravel CLI version
+      ansible.builtin.command: "{{ laravel_cli_dir }}/laravel --version"
+      register: laravel_installed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install Laravel CLI {{ laravel_cli_version }}
+      when: laravel_cli_version not in laravel_installed.stdout | default('')
+      vars:
+        archive: laravel-cli-x86_64-unknown-linux-gnu
+      block:
+        - name: Download the Laravel CLI release
+          ansible.builtin.get_url:
+            url: "https://github.com/laravel/cli-releases/releases/download/v{{ laravel_cli_version }}/{{ archive }}.tar.xz"
+            dest: "/tmp/{{ archive }}.tar.xz"
+            checksum: "sha256:{{ laravel_cli_sha256 }}"
+            mode: "0644"
+
+        - name: Create {{ laravel_cli_dir }}
+          ansible.builtin.file:
+            path: "{{ laravel_cli_dir }}"
+            state: directory
+            mode: "0755"
+
+        - name: Unpack the release
+          ansible.builtin.unarchive:
+            src: "/tmp/{{ archive }}.tar.xz"
+            dest: /tmp
+            remote_src: true
+          ignore_errors: "{{ ansible_check_mode }}"
+
+        - name: Install the laravel binary
+          ansible.builtin.copy:
+            src: "/tmp/{{ archive }}/laravel"
+            dest: "{{ laravel_cli_dir }}/laravel"
+            remote_src: true
+            mode: "0755"
+          ignore_errors: "{{ ansible_check_mode }}"
+
+        - name: Remove the downloaded files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: ["/tmp/{{ archive }}.tar.xz", "/tmp/{{ archive }}"]
+
+    # --------------------------------------------------------------------- PATH
+    - name: Add Go and the Laravel CLI to PATH in ~/.bashrc
+      ansible.builtin.blockinfile:
+        path: "{{ ansible_facts.env.HOME }}/.bashrc"
+        marker: "# {mark} circuit-school dev tools (managed by deploy/ansible/dev-setup.yml)"
+        block: |
+          export PATH="$PATH:{{ go_root }}/bin:$HOME/go/bin:{{ laravel_cli_dir | replace(ansible_facts.env.HOME, '$HOME') }}"
+
+    # ------------------------------------------------------------------- Docker
+    - name: Check whether Docker is installed
+      ansible.builtin.stat:
+        path: /usr/bin/docker
+      register: docker_bin
+
+    - name: Let {{ dev_user }} use Docker without sudo
+      become: true
+      when: docker_bin.stat.exists
+      ansible.builtin.user:
+        name: "{{ dev_user }}"
+        groups: docker
+        append: true
+      register: docker_group
+
+    # --------------------------------------------------------------- PostgreSQL
+    - name: Start PostgreSQL
+      become: true
+      ansible.builtin.service:
+        name: postgresql
+        state: started
+        enabled: true
+
+    - name: Read or generate the development database password
+      ansible.builtin.set_fact:
+        pg_password: "{{ lookup('ansible.builtin.password', secrets_dir ~ '/postgres_password', length=32, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+
+    - name: Check for the {{ pg_role }} role
+      become: true
+      become_user: postgres
+      ansible.builtin.command:
+        chdir: /tmp
+        argv: [psql, -tAc, "SELECT 1 FROM pg_roles WHERE rolname = '{{ pg_role }}'"]
+      register: pg_role_exists
+      changed_when: false
+      check_mode: false
+
+    - name: Create the {{ pg_role }} role
+      become: true
+      become_user: postgres
+      when: pg_role_exists.stdout != "1"
+      ansible.builtin.command:
+        chdir: /tmp
+        argv: [psql, -v, ON_ERROR_STOP=1]
+        stdin: "CREATE ROLE {{ pg_role }} LOGIN CREATEDB PASSWORD '{{ pg_password }}';"
+      no_log: true
+      changed_when: true
+
+    - name: List databases
+      become: true
+      become_user: postgres
+      ansible.builtin.command:
+        chdir: /tmp
+        argv: [psql, -tAc, "SELECT datname FROM pg_database"]
+      register: pg_existing
+      changed_when: false
+      check_mode: false
+
+    - name: Create the development databases
+      become: true
+      become_user: postgres
+      loop: "{{ pg_databases }}"
+      when: item not in pg_existing.stdout_lines
+      ansible.builtin.command:
+        chdir: /tmp
+        argv: [createdb, --owner, "{{ pg_role }}", "{{ item }}"]
+      changed_when: true
+
+    - name: Write the DATABASE_URL for app/.env
+      ansible.builtin.copy:
+        dest: "{{ secrets_dir }}/database_url"
+        content: "DATABASE_URL=postgres://{{ pg_role }}:{{ pg_password }}@127.0.0.1:5432/{{ pg_databases[0] }}\n"
+        mode: "0600"
+      no_log: true
+
+    # ------------------------------------------------------------------ summary
+    - name: Read the Node.js version
+      ansible.builtin.shell: bash -ic 'node --version' 2>/dev/null
+      register: node_version
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg:
+          - "Go: {{ go_release.version }} in {{ go_root }}"
+          - "Laravel CLI: {{ laravel_cli_version }} in {{ laravel_cli_dir }}"
+          - "Node.js: {{ node_version.stdout | default('') or 'NOT FOUND, install Node LTS' }}"
+          - "PostgreSQL: role {{ pg_role }}, databases {{ pg_databases | join(', ') }}. DATABASE_URL is in {{ secrets_dir }}/database_url"
+          - "{{ 'Docker: added to the docker group, so log out and back in (or run newgrp docker)' if docker_group is changed
+               else ('Docker: access already set up' if docker_bin.stat.exists else 'Docker: not installed, skipped') }}"
+          - "Open a new terminal (or run: source ~/.bashrc) to pick up the new PATH."
