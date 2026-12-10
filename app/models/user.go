@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/auth/social"
 )
 
 const (
@@ -15,17 +16,17 @@ const (
 
 // Learners sign in with Google only, so Password stays nil; it exists for the auth.User interface.
 type User struct {
-	ID              int64      `json:"id"`
-	Name            string     `json:"name"`
-	Email           string     `json:"email"`
-	Role            string     `json:"role" db:",default"`
-	Provider        *string    `json:"-"`
-	ProviderID      *string    `json:"-"`
-	EmailVerifiedAt *time.Time `json:"email_verified_at"`
-	Password        *string    `json:"-"`
-	RememberToken   *string    `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID              int64            `json:"id"`
+	Name            string           `json:"name"`
+	Email           string           `json:"email"`
+	Role            string           `json:"role" db:",default"`
+	Provider        *social.Provider `json:"-"`
+	ProviderID      *string          `json:"-"`
+	EmailVerifiedAt *time.Time       `json:"email_verified_at"`
+	Password        *string          `json:"-"`
+	RememberToken   *string          `json:"-"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
 }
 
 func (u User) IsAdmin() bool {
