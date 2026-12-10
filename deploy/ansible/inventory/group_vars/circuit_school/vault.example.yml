@@ -5,8 +5,8 @@
 circuit_google_client_id: "1234567890-abc.apps.googleusercontent.com"
 circuit_google_client_secret: "GOCSPX-replace-me"
 
-# Optional. If left out, strong passwords are generated once and kept in deploy/ansible/.secrets/<host>/
-# (back that folder up: it is the only copy of the database passwords). Use only letters and digits.
-# circuit_mongo_root_password: ""
-# circuit_mongo_app_password: ""
-# circuit_redis_password: ""
+# Optional. If left out, the database password and the application key are generated once and kept in
+# deploy/ansible/.secrets/<host>/ (back that folder up: it is the only copy). Use only letters and digits
+# for the password; the key is "base64:" followed by 32 random bytes in base64.
+# circuit_postgres_password: ""
+# circuit_app_key: ""

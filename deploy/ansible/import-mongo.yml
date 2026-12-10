@@ -1,0 +1,15 @@
+---
+# Moves learners, runs and the curriculum from the previous MongoDB deployment into PostgreSQL. Run it once,
+# right after the first site.yml run on the Laravel Go version, before anyone signs in:
+#   ansible-playbook import-mongo.yml
+# It refuses to run if PostgreSQL already has learners, so running it again changes nothing.
+# Caddy is stopped while it runs, so nobody can sign in halfway through.
+- name: Import from MongoDB
+  hosts: circuit_school
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the import
+      ansible.builtin.include_role:
+        name: circuit
+        tasks_from: import_mongo.yml

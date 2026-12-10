@@ -8,6 +8,35 @@ x-runtime: &runtime
       max-size: 10m
       max-file: "3"
 
+x-app: &app
+  build:
+    context: .
+    dockerfile: deploy/Dockerfile
+    target: app
+  image: circuit-school-app
+  environment:
+    APP_NAME: Circuit School
+    APP_URL: ${PUBLIC_ORIGIN:?Set the public origin in .env}
+    APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+    DATABASE_URL: postgres://circuit:${POSTGRES_PASSWORD:?Set the database password}@postgres:5432/circuit_school?sslmode=disable
+    # Only Caddy can reach the app, so the proxy that calls it is trusted for the visitor's address and scheme.
+    TRUSTED_PROXIES: "*"
+    SESSION_DRIVER: database
+    SESSION_LIFETIME: "120"
+    CACHE_STORE: memory
+    QUEUE_CONNECTION: sync
+    BROADCAST_CONNECTION: log
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Configure Google sign-in in .env}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Configure Google sign-in in .env}
+    GOOGLE_REDIRECT_URI: ${PUBLIC_ORIGIN}/auth/google/callback
+    GOOGLE_WORKSPACE_DOMAINS: ${GOOGLE_WORKSPACE_DOMAINS:-}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  read_only: true
+  tmpfs:
+    - /app/storage:uid=65532,gid=65532
+    - /tmp
+  security_opt: [no-new-privileges:true]
+
 services:
   web:
     <<: *runtime
@@ -25,7 +54,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      api:
+      app:
         condition: service_healthy
     networks: [edge]
     healthcheck:
@@ -34,66 +63,64 @@ services:
       timeout: 5s
       retries: 3
 
-  api:
-    <<: *runtime
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile
-      target: api
-    environment:
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the public origin in .env}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Configure Google SSO in .env}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Configure Google SSO in .env}
-      GOOGLE_WORKSPACE_DOMAINS: ${GOOGLE_WORKSPACE_DOMAINS:-}
-      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set the application database password}
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set the cache password}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  # Applies database migrations before each new version starts serving.
+  migrate:
+    <<: *app
+    command: ["migrate", "--force"]
+    restart: "no"
     depends_on:
-      mongo:
+      postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+    networks: [data]
+
+  app:
+    <<: [*runtime, *app]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     networks: [edge, data]
-    read_only: true
-    security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD", "/app/api", "healthcheck"]
+      test: ["CMD", "/app/app", "health:check", "-q"]
       interval: 15s
       timeout: 5s
       retries: 4
       start_period: 20s
 
+  postgres:
+    <<: *runtime
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: circuit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the database password}
+      POSTGRES_DB: circuit_school
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U circuit -d circuit_school"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # The previous deployment's database, kept only to import from once:
+  #   docker compose --profile migrate up -d --wait mongo
+  # The data volume is never removed by a deploy.
   mongo:
     <<: *runtime
+    profiles: [migrate]
     image: mongo:8.0
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set the MongoDB root password}
-      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set the application database password}
+    restart: "no"
     volumes:
       - mongo_data:/data/db
       - mongo_config:/data/configdb
-      - ./deploy/mongo-init.js:/docker-entrypoint-initdb.d/10-app.js:ro
     networks: [data]
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "quit(db.getSiblingDB('circuit_school').auth('circuit_app',process.env.MONGO_APP_PASSWORD).ok === 1 ? 0 : 1)"]
-      interval: 15s
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok ? 0 : 1"]
+      interval: 10s
       timeout: 8s
-      retries: 5
-      start_period: 45s
-
-  redis:
-    <<: *runtime
-    image: redis:7.4-alpine
-    environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set the cache password}
-    command: ["/bin/sh", "-ec", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --maxmemory 64mb --maxmemory-policy allkeys-lru --save "" --appendonly no']
-    networks: [data]
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
-      interval: 15s
-      timeout: 3s
-      retries: 3
+      retries: 6
+      start_period: 30s
 
 networks:
   edge: {}
@@ -101,6 +128,7 @@ networks:
     internal: true
 
 volumes:
+  postgres_data: {}
   mongo_data: {}
   mongo_config: {}
   caddy_data: {}

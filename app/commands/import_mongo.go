@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"time"
 
 	"go.laravel.com/console"
@@ -27,14 +28,18 @@ func (*ImportMongo) Description() string {
 }
 
 func (m *ImportMongo) Flags(flags *flag.FlagSet) {
-	flags.StringVar(&m.uri, "uri", "", "MongoDB connection string, such as mongodb://circuit_app:PASSWORD@localhost:27017/?authSource=circuit_school")
+	flags.StringVar(&m.uri, "uri", "", "MongoDB connection string, such as mongodb://circuit_app:PASSWORD@localhost:27017/?authSource=circuit_school (default $MONGO_IMPORT_URI)")
 	flags.StringVar(&m.database, "database", "circuit_school", "MongoDB database name")
 	flags.BoolVar(&m.dryRun, "dry-run", false, "Read MongoDB and report what would be imported, without writing")
 }
 
 func (m *ImportMongo) Run(ctx context.Context, c *console.Console) error {
 	if m.uri == "" {
-		return fmt.Errorf("pass --uri with the MongoDB connection string")
+		// Reading it from the environment keeps the password out of the process list.
+		m.uri = os.Getenv("MONGO_IMPORT_URI")
+	}
+	if m.uri == "" {
+		return fmt.Errorf("pass --uri or set MONGO_IMPORT_URI to the MongoDB connection string")
 	}
 	client, err := mongo.Connect(options.Client().ApplyURI(m.uri).SetTimeout(30 * time.Second))
 	if err != nil {

@@ -1,0 +1,48 @@
+---
+# One-time move from the previous MongoDB deployment; see import-mongo.yml.
+- name: Require the previous deployment's database password
+  ansible.builtin.assert:
+    that: circuit_mongo_app_password | length > 0
+    fail_msg: "{{ circuit_secrets_dir }}/mongo_app_password is missing; it was written when the MongoDB version was deployed."
+    quiet: true
+
+- name: Stop the public site
+  ansible.builtin.command:
+    cmd: docker compose stop web
+    chdir: "{{ circuit_install_dir }}"
+  changed_when: true
+
+- name: Import, then put everything back
+  block:
+    - name: Start MongoDB from its kept volume
+      ansible.builtin.command:
+        cmd: docker compose --profile migrate up -d --wait mongo
+        chdir: "{{ circuit_install_dir }}"
+      changed_when: true
+
+    - name: Import
+      ansible.builtin.command:
+        cmd: docker compose run --rm -e MONGO_IMPORT_URI app mongo:import
+        chdir: "{{ circuit_install_dir }}"
+      environment:
+        MONGO_IMPORT_URI: "mongodb://circuit_app:{{ circuit_mongo_app_password | urlencode }}@mongo:27017/circuit_school?authSource=circuit_school"
+      no_log: true
+      register: circuit_import
+      changed_when: true
+
+  always:
+    - name: Stop MongoDB (its volume is kept)
+      ansible.builtin.command:
+        cmd: docker compose --profile migrate stop mongo
+        chdir: "{{ circuit_install_dir }}"
+      changed_when: true
+
+    - name: Start the public site
+      ansible.builtin.command:
+        cmd: docker compose up -d --wait web
+        chdir: "{{ circuit_install_dir }}"
+      changed_when: true
+
+- name: Show what was imported
+  ansible.builtin.debug:
+    msg: "{{ circuit_import.stderr_lines }}"

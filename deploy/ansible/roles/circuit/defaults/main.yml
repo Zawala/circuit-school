@@ -17,9 +17,11 @@ circuit_https_bind: 443
 # ---- secrets: generated once on the controller and reused on every run -------
 circuit_secrets_dir: "{{ playbook_dir }}/.secrets/{{ inventory_hostname }}"
 circuit_password_chars: [ascii_letters, digits]
-circuit_mongo_root_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/mongo_root_password', length=48, chars=circuit_password_chars) }}"
-circuit_mongo_app_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/mongo_app_password', length=48, chars=circuit_password_chars) }}"
-circuit_redis_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/redis_password', length=48, chars=circuit_password_chars) }}"
+circuit_postgres_password: "{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/postgres_password', length=48, chars=circuit_password_chars) }}"
+# 32 random characters, used as the 32-byte key that encrypts cookies and sessions.
+circuit_app_key: "base64:{{ lookup('ansible.builtin.password', circuit_secrets_dir ~ '/app_key', length=32, chars=circuit_password_chars) | b64encode }}"
+# The previous MongoDB deployment's password, read (never created) for the one-time import in import-mongo.yml.
+circuit_mongo_app_password: "{{ lookup('ansible.builtin.file', circuit_secrets_dir ~ '/mongo_app_password', errors='ignore') | default('', true) }}"
 
 # ---- where things go ---------------------------------------------------------
 circuit_install_dir: /opt/circuit-school
@@ -45,11 +47,11 @@ circuit_manage_firewall: true
 circuit_ssh_port: "{{ ansible_port | default(22) }}"
 circuit_wait_timeout: 600
 
-# After deploying, check https://<domain>/healthz from the VM. Needs DNS pointing at the VM.
+# After deploying, check https://<domain>/up from the VM. Needs DNS pointing at the VM.
 circuit_verify_public: true
-circuit_healthcheck_url: "{{ circuit_public_origin }}/healthz"
+circuit_healthcheck_url: "{{ circuit_public_origin }}/up"
 
-# ---- daily database backup (the API is stopped for a few seconds while it runs) --
+# ---- daily database backup (pg_dump takes a consistent copy while the app keeps running) --
 circuit_backup_enabled: true
 circuit_backup_dir: /var/backups/circuit-school
 circuit_backup_keep_days: 14

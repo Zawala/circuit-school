@@ -38,8 +38,8 @@
     chdir: "{{ circuit_install_dir }}"
   changed_when: false
 
-# Builds the images (running every test), then starts or updates the services and waits until they are healthy.
-# Data volumes are never removed.
+# Builds the images (running the tests that need no database), migrates the database, then starts or updates the
+# services and waits until they are healthy. Data volumes, including the old MongoDB one, are never removed.
 - name: Build and start the stack
   community.docker.docker_compose_v2:
     project_src: "{{ circuit_install_dir }}"

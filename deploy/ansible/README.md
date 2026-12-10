@@ -6,7 +6,7 @@ Deploys Circuit School to one Debian or Ubuntu VM from your own machine: install
 
 - A VM running Debian or Ubuntu, reachable over SSH, with a user that can `sudo`.
 - A domain whose DNS record already points at the VM (Caddy needs this to get a certificate).
-- A Google OAuth client with the redirect URI `https://<domain>/auth/callback` (see the main README).
+- A Google OAuth client with the redirect URI `https://<domain>/auth/google/callback` (see the main README).
 - On your machine: a recent `ansible-core` (developed and tested with 2.22) and `rsync`.
 
 ```sh
@@ -26,7 +26,7 @@ cp inventory/group_vars/circuit_school/vault.example.yml inventory/group_vars/ci
 2. `vars.yml`: your domain and `circuit_admin_email`.
 3. `vault.yml`: the Google client ID and secret, then encrypt it: `ansible-vault encrypt inventory/group_vars/circuit_school/vault.yml`.
 
-The database and Redis passwords are generated on first run and stored in `deploy/ansible/.secrets/<host>/` on your machine. **Back that folder up**: the VM's `.env` is rebuilt from it. These files and your real inventory are git-ignored.
+The application key (`APP_KEY`) and the database password are generated on first run and stored in `deploy/ansible/.secrets/<host>/` on your machine. **Back that folder up**: the VM's `.env` is rebuilt from it. These files and your real inventory are git-ignored.
 
 ## Deploy
 
@@ -34,15 +34,26 @@ The database and Redis passwords are generated on first run and stored in `deplo
 ansible-playbook site.yml --ask-vault-pass
 ```
 
-The playbook refuses to run with the placeholder values. When it finishes it has checked `https://<domain>/healthz` from the VM. Sign in with `circuit_admin_email` to get the Admin tab.
+The playbook refuses to run with the placeholder values. When it finishes it has checked `https://<domain>/up` from the VM. Sign in with `circuit_admin_email` to get the Admin tab.
 
 | Command | Use |
 |---|---|
 | `ansible-playbook site.yml --check --diff` | Preview without changing anything. |
 | `ansible-playbook site.yml --tags app` | Update the application only: upload, `.env`, rebuild, restart. |
 | `ansible-playbook site.yml --tags docker,firewall,backup` | Only those parts. |
+| `ansible-playbook import-mongo.yml --ask-vault-pass` | Once, when moving from the MongoDB version (below). |
 
-Every run rebuilds the images (the Go and Vue tests run during the build, so a failing test stops the deploy before anything restarts) and never deletes data volumes.
+Every run rebuilds the images (the tests that need no database run during the build, so a failing test stops the deploy before anything restarts), applies database migrations before the new version starts, and never deletes data volumes.
+
+## Moving from the MongoDB version
+
+If this VM ran the previous version (Go API, MongoDB, Redis):
+
+1. Add `https://<domain>/auth/google/callback` to the Google OAuth client.
+2. Run `site.yml` as usual. It deploys the new version next to the kept MongoDB volume, and adds the old `MONGO_APP_PASSWORD` from `.secrets/<host>/mongo_app_password` to `.env`.
+3. Straight away, before anyone signs in, run `ansible-playbook import-mongo.yml --ask-vault-pass`. It stops the public site, starts MongoDB from its volume, imports learners, runs, the curriculum and the upload history in one transaction, stops MongoDB and starts the site again. It refuses to run if PostgreSQL already has learners, so it can't duplicate anything.
+
+The old `mongo_root_password` and `redis_password` files in `.secrets` are no longer used.
 
 ## Settings
 
@@ -64,11 +75,11 @@ Set in `vars.yml` or `vault.yml`. The full list with defaults is in `roles/circu
 
 ## Notes
 
-- **Backups stay on the VM.** The nightly dump stops the API for a few seconds. Copy `/var/backups/circuit-school` and your `.secrets` folder somewhere else; restore steps are in the main README.
+- **Backups stay on the VM.** The nightly `pg_dump` runs while the app keeps serving. Copy `/var/backups/circuit-school` and your `.secrets` folder somewhere else; restore steps are in the main README.
 - **ufw and Docker.** Ports published by Docker bypass ufw rules. This stack only publishes Caddy's ports, so the firewall's job is to close everything else, such as stray services you add later.
-- **Changing a database password.** The databases take their passwords on first start only. Changing `.secrets` or a `circuit_*_password` later will not change an existing database; see "Rotating credentials" in the main README.
+- **Changing the database password.** PostgreSQL takes its password when its volume is first created. Changing `.secrets` or `circuit_postgres_password` later will not change an existing database; see "Rotating credentials" in the main README.
 - **Existing `.env`.** The playbook owns `.env` on the VM and overwrites it every run.
-- **Single VM.** Run the playbook against one host. The API must stay a single container.
+- **Single VM.** Run the playbook against one host.
 
 ## Development machine setup
 

@@ -32,9 +32,9 @@
       circuit_admin_email: "{{ circuit_admin_email }}"
       circuit_workspace_domains: "{{ circuit_workspace_domains | replace(',', '') | replace(' ', '') }}"
       circuit_google_client_id: "{{ circuit_google_client_id }}"
-      circuit_mongo_root_password: "{{ circuit_mongo_root_password }}"
+      circuit_postgres_password: "{{ circuit_postgres_password }}"
+      circuit_app_key: "{{ circuit_app_key | replace('+', '') | replace('=', '') }}"
       circuit_mongo_app_password: "{{ circuit_mongo_app_password }}"
-      circuit_redis_password: "{{ circuit_redis_password }}"
   loop_control:
     label: "{{ item.key }}"
 
