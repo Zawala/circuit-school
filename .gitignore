@@ -1,7 +1,6 @@
-
 /.openai
 /.env
-/deploy/web/node_modules/
+node_modules/
 /deploy/web/dist/
 
 # Ansible: real inventory, vault and generated secrets

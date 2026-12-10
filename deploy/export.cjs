@@ -3,7 +3,7 @@
 const fs = require('node:fs')
 const vm = require('node:vm')
 const ctx = vm.createContext({})
-for (const file of ['dist/curriculum.js', 'dist/nvidia.js']) {
+for (const file of ['dist/curriculum.js', 'dist/nvidia.js', 'dist/moe.js', 'dist/mmo.js']) {
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: file })
 }
 const raw = vm.runInContext('({tracks: TRACKS, modes: MODES, missions: Object.values(MISSIONS), topicReadings})', ctx)

@@ -28,7 +28,7 @@ This repository holds two editions of the app:
 
 ## Features
 
-- **64 missions in two tracks**, Systems Design and AI Engineering, at three levels (Foundations, Engineering practice, Interview challenge), including NVIDIA case studies.
+- **72 missions in two tracks**, Systems Design and AI Engineering, at three levels (Foundations, Engineering practice, Interview challenge), including NVIDIA case studies.
 - **Google sign-in only.** There are no passwords to store or reset.
 - **Progress per account, in MongoDB.** Start a mission on one device and resume it on another. Best scores and missed questions are tracked per learner.
 - **Answers are graded on the server.** The correct answer never reaches the browser before the learner commits to a choice.
@@ -476,7 +476,7 @@ What is covered:
 - **Go:** the mission state machine (answers, duplicates, replay, review), the import mapping, the Google sign-in rules (admin on first registration only, domain allowlist), the same-origin guard, the Redis catalog cache (including Redis being down and version changes), and the curriculum upload validation (every rejection rule, derived ids, idempotence, the bundled example).
 - **Vue:** the mission selection and progress logic, tracks added by an admin, and the upload summary.
 
-To try a change, rebuild the stack with `docker compose up -d --build`; the build fails if a test fails. The bundled seed is regenerated from `dist/curriculum.js` and `dist/nvidia.js` at image build time by `deploy/export.cjs`.
+To try a change, rebuild the stack with `docker compose up -d --build`; the build fails if a test fails. The bundled seed is regenerated from `dist/curriculum.js`, `dist/nvidia.js`, `dist/moe.js` and `dist/mmo.js` at image build time by `deploy/export.cjs`.
 
 ## Troubleshooting
 
