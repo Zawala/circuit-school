@@ -27,3 +27,24 @@ type Run struct {
 	CreatedAt time.Time                `json:"created_at"`
 	UpdatedAt time.Time                `json:"updated_at"`
 }
+
+// State is the run as the course package works on it.
+func (r Run) State() course.Run {
+	return course.Run{Mission: r.MissionID, Attempt: r.Attempt, Phase: r.Phase, Revision: r.Revision, Index: r.Index,
+		Score: r.Score, Best: r.Best, Info: r.Info.V, Steps: r.Steps.V, Missed: r.Missed.V, Imported: r.Imported}
+}
+
+// SetState copies a run's progress back onto the stored row, keeping its owner and timestamps.
+func (r *Run) SetState(s course.Run) {
+	if s.Missed == nil {
+		s.Missed = map[string]bool{}
+	}
+	if s.Steps == nil {
+		s.Steps = []course.Step{}
+	}
+	r.MissionID, r.Attempt, r.Phase, r.Revision, r.Index = s.Mission, s.Attempt, s.Phase, s.Revision, s.Index
+	r.Score, r.Best, r.Imported = s.Score, s.Best, s.Imported
+	r.Info = db.JSON[course.Summary]{V: s.Info}
+	r.Steps = db.JSON[[]course.Step]{V: s.Steps}
+	r.Missed = db.JSON[map[string]bool]{V: s.Missed}
+}

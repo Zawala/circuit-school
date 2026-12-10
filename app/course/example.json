@@ -1,0 +1,57 @@
+{
+  "tracks": [
+    {
+      "id": "security",
+      "name": "Security Engineering",
+      "description": "Protect systems and data from realistic attacks.",
+      "accent": "#f2b84b",
+      "topics": [
+        {
+          "id": "authn",
+          "label": "Authentication",
+          "readings": [["OWASP · Authentication Cheat Sheet", "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html"]]
+        },
+        { "id": "secrets", "label": "Secrets management" }
+      ]
+    }
+  ],
+  "missions": [
+    {
+      "track": "security",
+      "topic": "authn",
+      "mode": 0,
+      "title": "Lock down the login form",
+      "brief": "Attackers are trying thousands of stolen passwords against your login page. Each account is only tried a few times, so a per-account lockout never triggers.",
+      "questions": [
+        {
+          "prompt": "Which control stops this attack best?",
+          "options": [
+            { "label": "Rate limit by IP address and require MFA", "feedback": "Correct: the first option of every question is the right answer. Limiting by source slows the spray, and MFA makes a stolen password useless on its own." },
+            { "label": "Lock the account after 3 failures", "feedback": "Each account is only tried a few times, so this lockout never triggers, and it lets attackers lock real users out." },
+            { "label": "Ask users to choose longer passwords", "feedback": "Stolen passwords are already valid. Length does not help against credentials that leaked elsewhere." }
+          ],
+          "example": "A bank does not just check your PIN: it also notices ten cards being tried from one machine."
+        }
+      ]
+    },
+    {
+      "id": "security-secrets-0",
+      "track": "security",
+      "topic": "secrets",
+      "mode": 0,
+      "title": "Keep the API key out of the repo",
+      "brief": "A teammate committed a cloud API key to a public repository. It was removed in the next commit.",
+      "questions": [
+        {
+          "prompt": "What is the first thing to do?",
+          "options": [
+            { "label": "Revoke and rotate the key", "feedback": "Correct: the key is in the history and may already be copied. Only rotating makes the leaked copy useless." },
+            { "label": "Delete the commit from the history", "feedback": "Forks and scrapers may already hold a copy, so rewriting history does not undo the leak." },
+            { "label": "Make the repository private", "feedback": "Anyone who already cloned or scraped it still has the key." }
+          ],
+          "example": "If you lose a house key, you change the lock; you do not just hope nobody copied it."
+        }
+      ]
+    }
+  ]
+}

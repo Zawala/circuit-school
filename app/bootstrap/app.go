@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"context"
+	"time"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -50,6 +53,17 @@ func Options() laravel.Options {
 		Jobs:      jobs.All,
 
 		Services: laravel.BuildServices(services.New),
+
+		Ticks: []laravel.Tick{
+			{
+				Name:        "curriculum-sync",
+				Every:       30 * time.Second,
+				Jitter:      5 * time.Second,
+				Immediately: true,
+				When:        func(host laravel.Host) bool { return host.IsServer() },
+				Run:         func(ctx context.Context) error { return services.From(ctx).Curriculum.Sync(ctx) },
+			},
+		},
 	}
 }
 

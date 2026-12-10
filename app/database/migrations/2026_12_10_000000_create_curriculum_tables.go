@@ -2,7 +2,9 @@ package migrations
 
 import (
 	"context"
+	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/schema"
 )
 
@@ -46,6 +48,14 @@ func createCurriculumTables(ctx context.Context) error {
 		table.JSONB("modes").Default("[]")
 		table.Timestamps()
 	})
+	if err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	// The one metadata row exists from the start, with an empty version until the curriculum is seeded,
+	// so every curriculum write can lock it, even the first.
+	err = db.Table("curriculum_meta").Insert(ctx, db.Values{"version": "", "created_at": now, "updated_at": now})
 	if err != nil {
 		return err
 	}
