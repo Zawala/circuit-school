@@ -214,3 +214,33 @@ func Digest(data []byte) string {
 func newVersion() string {
 	return rand.Text()[:16]
 }
+
+// Replace swaps the whole stored curriculum for another, such as one moved over from MongoDB. It runs in the
+// caller's transaction and leaves upload history alone; running servers pick the new version up on their next sync.
+func Replace(ctx context.Context, version string, modes []string, tracks []course.Track, docs []course.MissionDoc) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		meta, err := model.Query[models.CurriculumMeta]().LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := db.Table("missions").Delete(ctx); err != nil {
+			return err
+		}
+		if _, err := db.Table("tracks").Delete(ctx); err != nil {
+			return err
+		}
+		for _, t := range tracks {
+			row := trackRow(t)
+			if err := model.Create(ctx, &row); err != nil {
+				return err
+			}
+		}
+		for _, m := range docs {
+			row := missionRow(m)
+			if err := model.Create(ctx, &row); err != nil {
+				return err
+			}
+		}
+		return model.Update(ctx, &meta, db.Values{"version": version, "modes": db.JSON[[]string]{V: modes}})
+	})
+}
